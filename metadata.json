@@ -1,0 +1,6 @@
+{
+  "name": "AURA into the Future",
+  "description": "Step into the Future. Comfort, Style and Performance in Every Step. Shop comfortable running shoes for men, women and kids across Pakistan with PKR pricing, cash on delivery, WhatsApp ordering, and AURA Shopping Assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
