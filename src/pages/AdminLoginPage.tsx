@@ -100,7 +100,7 @@ export const AdminLoginPage: React.FC = () => {
       }>(res);
       if (!parsed.ok || !parsed.data) {
         setError(
-          `Admin API returned an unexpected response (HTTP ${res.status}). Ensure /api/index.mjs is deployed on Vercel.`
+          `Admin API returned an unexpected response (HTTP ${res.status}). Ensure api/index.js is deployed on Vercel.`
         );
         return;
       }
@@ -148,7 +148,7 @@ export const AdminLoginPage: React.FC = () => {
       }>(res);
       if (!parsed.ok || !parsed.data) {
         setError(
-          `Admin API returned an unexpected response (HTTP ${res.status}). Ensure /api/index.mjs is deployed on Vercel and ADMIN_EMAIL / ADMIN_PASSWORD are set.`
+          `Admin API returned an unexpected response (HTTP ${res.status}). Ensure api/index.js is deployed on Vercel and ADMIN_EMAIL / ADMIN_PASSWORD are set.`
         );
         return;
       }

@@ -237,6 +237,24 @@ function requireClerkUser(req: Request, res: Response, next: NextFunction) {
 export const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+
+// Restore original /api/* subpath when routed through Vercel's /api/index?__vercel_path=... rewrite
+app.use((req, _res, next) => {
+  try {
+    const parsed = new URL(req.url || '/', 'http://localhost');
+    const rewrittenPath = parsed.searchParams.get('__vercel_path');
+    if (rewrittenPath !== null) {
+      parsed.searchParams.delete('__vercel_path');
+      const cleanPath = rewrittenPath.replace(/^\/+/, '');
+      const qs = parsed.searchParams.toString();
+      req.url = `/api/${cleanPath}${qs ? `?${qs}` : ''}`;
+    }
+  } catch {
+    // Leave req.url unchanged if malformed
+  }
+  next();
+});
+
 app.use(express.json({ limit: '1mb' }));
 
 // Mount Clerk middleware non-blockingly when configured so public routes remain accessible
