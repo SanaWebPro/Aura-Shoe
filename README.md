@@ -8,7 +8,7 @@ Copy `.env.example` to `.env` and configure:
 
 - `GEMINI_API_KEY` — Required for the server-side AI chatbot (`/api/chat`).
 - `VITE_WHATSAPP_NUMBER` — Admin WhatsApp number in international format without `+` or spaces (e.g. `923001234567`).
-- `ADMIN_USERNAME` — Username for the Admin Dashboard (default: `admin`).
+- `ADMIN_EMAIL` — Email address for the Admin Panel sign-in.
 - `ADMIN_PASSWORD` — Admin password for `/admin/login`. When left unset in preview, the Admin Login screen offers a one-time setup form.
 - `SESSION_SECRET` — Optional secret used to sign Admin session tokens.
 - `VITE_CLERK_PUBLISHABLE_KEY` — Clerk Publishable Key (`pk_test_...` / `pk_live_...`) for customer sign-in (`@clerk/react`).

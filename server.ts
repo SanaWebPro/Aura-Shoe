@@ -30,18 +30,80 @@ function getGeminiClient() {
   });
 }
 
-// --- Secure Admin Auth (In-memory fallback claim + env override) ---
+// --- Secure Admin Auth (Email + Password, in-memory fallback claim + env override) ---
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
 const revokedTokens = new Set<string>();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const MAX_LOGIN_ATTEMPTS = 10;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+function checkRateLimit(key: string): boolean {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    return true;
+  }
+  return entry.count < MAX_LOGIN_ATTEMPTS;
+}
+
+function recordFailedAttempt(key: string): void {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearRateLimit(key: string): void {
+  loginAttempts.delete(key);
+}
 
 interface ClaimedAdmin {
-  username: string;
+  email: string;
   salt: string;
   hash: string;
 }
 
-let claimedAdmin: ClaimedAdmin | null = null;
+const ADMIN_DATA_DIR = path.resolve(process.cwd(), '.data');
+const ADMIN_AUTH_FILE = path.join(ADMIN_DATA_DIR, 'admin-auth.json');
+
+function loadClaimedAdmin(): ClaimedAdmin | null {
+  try {
+    if (!ADMIN_AUTH_FILE.startsWith(ADMIN_DATA_DIR + path.sep)) return null;
+    if (!fs.existsSync(ADMIN_AUTH_FILE)) return null;
+    const raw = JSON.parse(fs.readFileSync(ADMIN_AUTH_FILE, 'utf8')) as Partial<ClaimedAdmin>;
+    if (
+      typeof raw.email === 'string' &&
+      EMAIL_RE.test(raw.email) &&
+      typeof raw.salt === 'string' &&
+      raw.salt.length >= 16 &&
+      typeof raw.hash === 'string' &&
+      raw.hash.length >= 64
+    ) {
+      return { email: raw.email.toLowerCase(), salt: raw.salt, hash: raw.hash };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveClaimedAdmin(admin: ClaimedAdmin): void {
+  try {
+    if (!ADMIN_AUTH_FILE.startsWith(ADMIN_DATA_DIR + path.sep)) return;
+    fs.mkdirSync(ADMIN_DATA_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(ADMIN_AUTH_FILE, JSON.stringify(admin), { mode: 0o600 });
+  } catch {
+    // Keep in-memory fallback active even if filesystem is read-only
+  }
+}
+
+let claimedAdmin: ClaimedAdmin | null = loadClaimedAdmin();
 
 function hashPassword(password: string, saltHex?: string): { salt: string; hash: string } {
   const salt = saltHex || crypto.randomBytes(16).toString('hex');
@@ -56,11 +118,11 @@ function safeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function getEnvAdminCredentials(): { username: string; password: string | null } {
-  const username = (process.env.ADMIN_USERNAME || 'admin').trim();
+function getEnvAdminCredentials(): { email: string; password: string | null } {
+  const email = (process.env.ADMIN_EMAIL || process.env.ADMIN_USERNAME || '').trim().toLowerCase();
   const rawPwd = process.env.ADMIN_PASSWORD;
   const password = rawPwd && rawPwd.trim().length > 0 ? rawPwd.trim() : null;
-  return { username, password };
+  return { email, password };
 }
 
 function signToken(username: string): string {
@@ -339,58 +401,102 @@ app.get('/api/orders/:orderId', requireClerkUser, (req, res) => {
 // Admin auth status
 app.get('/api/admin/status', (_req, res) => {
   const env = getEnvAdminCredentials();
+  const hint = env.password ? env.email : claimedAdmin?.email || env.email;
   res.json({
-    envConfigured: Boolean(env.password),
+    envConfigured: Boolean(env.password && env.email),
     setupRequired: !env.password && !claimedAdmin,
-    usernameHint: env.password ? env.username : claimedAdmin?.username || env.username,
+    emailHint: hint,
+    usernameHint: hint,
   });
 });
 
 // One-time first-run admin setup when ADMIN_PASSWORD is not set in env
 app.post('/api/admin/setup', (req, res) => {
+  const clientKey = `setup:${req.ip || 'local'}`;
+  if (!checkRateLimit(clientKey)) {
+    res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+    return;
+  }
+
   const env = getEnvAdminCredentials();
   if (env.password) {
-    res.status(409).json({ error: 'Admin password is already configured via environment variables.' });
+    res.status(409).json({
+      error: 'Admin password is already configured via environment variables. Please sign in.',
+      setupRequired: false,
+    });
     return;
   }
   if (claimedAdmin) {
-    res.status(409).json({ error: 'Admin account has already been initialized. Please sign in.' });
+    res.status(409).json({
+      error: 'Admin account has already been set up. Please sign in.',
+      setupRequired: false,
+    });
     return;
   }
-  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const rawEmail =
+    typeof req.body?.email === 'string'
+      ? req.body.email
+      : typeof req.body?.username === 'string'
+      ? req.body.username
+      : '';
+  const email = rawEmail.trim().toLowerCase();
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
-  if (username.length < 3 || username.length > 40) {
-    res.status(400).json({ error: 'Username must be between 3 and 40 characters.' });
+  if (!email || email.length > 120 || !EMAIL_RE.test(email)) {
+    recordFailedAttempt(clientKey);
+    res.status(400).json({ error: 'Please enter a valid admin email address.' });
     return;
   }
   if (password.length < 8 || password.length > 128) {
+    recordFailedAttempt(clientKey);
     res.status(400).json({ error: 'Password must be at least 8 characters long.' });
     return;
   }
+  clearRateLimit(clientKey);
   const { salt, hash } = hashPassword(password);
-  claimedAdmin = { username, salt, hash };
-  const token = signToken(username);
-  res.json({ token, username });
+  claimedAdmin = { email, salt, hash };
+  saveClaimedAdmin(claimedAdmin);
+  const token = signToken(email);
+  res.json({ token, email, username: email });
 });
 
-// Admin login
+// Admin login (email + password)
 app.post('/api/admin/login', (req, res) => {
-  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const clientKey = `login:${req.ip || 'local'}`;
+  if (!checkRateLimit(clientKey)) {
+    res.status(429).json({ error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.' });
+    return;
+  }
+
+  const rawEmail =
+    typeof req.body?.email === 'string'
+      ? req.body.email
+      : typeof req.body?.username === 'string'
+      ? req.body.username
+      : '';
+  const email = rawEmail.trim().toLowerCase();
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
-  if (!username || !password) {
-    res.status(400).json({ error: 'Please enter both username and password.' });
+  if (!email || !password) {
+    res.status(400).json({ error: 'Please enter both your admin email and password.' });
     return;
   }
 
   const env = getEnvAdminCredentials();
   if (env.password) {
-    const userOk = safeCompareStrings(username.toLowerCase(), env.username.toLowerCase());
-    const passOk = safeCompareStrings(password, env.password);
-    if (!userOk || !passOk) {
-      res.status(401).json({ error: 'Invalid admin credentials.' });
+    if (!env.email) {
+      res.status(503).json({
+        error: 'ADMIN_EMAIL is not configured on the server. Set ADMIN_EMAIL in Settings > Secrets.',
+      });
       return;
     }
-    res.json({ token: signToken(env.username), username: env.username });
+    const emailOk = safeCompareStrings(email, env.email);
+    const passOk = safeCompareStrings(password, env.password);
+    if (!emailOk || !passOk) {
+      recordFailedAttempt(clientKey);
+      res.status(401).json({ error: 'Invalid admin email or password.' });
+      return;
+    }
+    clearRateLimit(clientKey);
+    res.json({ token: signToken(env.email), email: env.email, username: env.email });
     return;
   }
 
@@ -402,20 +508,22 @@ app.post('/api/admin/login', (req, res) => {
     return;
   }
 
-  const userOk = safeCompareStrings(username.toLowerCase(), claimedAdmin.username.toLowerCase());
+  const emailOk = safeCompareStrings(email, claimedAdmin.email);
   const computed = hashPassword(password, claimedAdmin.salt).hash;
   const passOk = safeCompareStrings(computed, claimedAdmin.hash);
-  if (!userOk || !passOk) {
-    res.status(401).json({ error: 'Invalid admin credentials.' });
+  if (!emailOk || !passOk) {
+    recordFailedAttempt(clientKey);
+    res.status(401).json({ error: 'Invalid admin email or password.' });
     return;
   }
-  res.json({ token: signToken(claimedAdmin.username), username: claimedAdmin.username });
+  clearRateLimit(clientKey);
+  res.json({ token: signToken(claimedAdmin.email), email: claimedAdmin.email, username: claimedAdmin.email });
 });
 
 app.get('/api/admin/verify', requireAdmin, (req, res) => {
   const token = extractBearer(req)!;
   const payload = verifyToken(token)!;
-  res.json({ valid: true, username: payload.sub });
+  res.json({ valid: true, email: payload.sub, username: payload.sub });
 });
 
 app.post('/api/admin/logout', (req, res) => {

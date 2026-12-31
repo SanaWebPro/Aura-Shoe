@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Lock } from 'lucide-react';
+import { Eye, EyeOff, Mail, ShieldCheck } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 
 interface AuthStatus {
   envConfigured: boolean;
   setupRequired: boolean;
-  usernameHint: string;
+  emailHint?: string;
+  usernameHint?: string;
 }
 
 export const AdminLoginPage: React.FC = () => {
   const { adminToken, setAdminSession, navigate, settings } = useStore();
   const [status, setStatus] = useState<AuthStatus | null>(null);
-  const [username, setUsername] = useState('admin');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -22,11 +24,14 @@ export const AdminLoginPage: React.FC = () => {
       navigate('/admin');
       return;
     }
-    fetch('/api/admin/status')
+    fetch('/api/admin/status', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data: AuthStatus) => {
         setStatus(data);
-        if (data.usernameHint) setUsername(data.usernameHint);
+        const hint = data.emailHint || data.usernameHint || '';
+        if (hint && hint.includes('@')) {
+          setEmail(hint);
+        }
       })
       .catch(() => {
         setError('Unable to reach authentication server.');
@@ -36,6 +41,11 @@ export const AdminLoginPage: React.FC = () => {
   const handleSetup = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
       return;
@@ -49,14 +59,23 @@ export const AdminLoginPage: React.FC = () => {
       const res = await fetch('/api/admin/setup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ email: normalizedEmail, password }),
       });
-      const data = (await res.json()) as { token?: string; username?: string; error?: string };
+      const data = (await res.json()) as {
+        token?: string;
+        email?: string;
+        username?: string;
+        error?: string;
+        setupRequired?: boolean;
+      };
       if (!res.ok || !data.token) {
+        if (res.status === 409 || data.setupRequired === false) {
+          setStatus((s) => (s ? { ...s, setupRequired: false } : { envConfigured: false, setupRequired: false, emailHint: normalizedEmail }));
+        }
         setError(data.error || 'Could not initialize admin account.');
         return;
       }
-      setAdminSession(data.token, data.username || username);
+      setAdminSession(data.token, data.email || data.username || normalizedEmail);
       navigate('/admin');
     } catch {
       setError('Network error during setup.');
@@ -68,15 +87,21 @@ export const AdminLoginPage: React.FC = () => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
+      setError('Please enter both your admin email and password.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ email: normalizedEmail, password }),
       });
       const data = (await res.json()) as {
         token?: string;
+        email?: string;
         username?: string;
         error?: string;
         setupRequired?: boolean;
@@ -85,10 +110,10 @@ export const AdminLoginPage: React.FC = () => {
         if (data.setupRequired) {
           setStatus((s) => (s ? { ...s, setupRequired: true } : s));
         }
-        setError(data.error || 'Invalid credentials.');
+        setError(data.error || 'Invalid email or password.');
         return;
       }
-      setAdminSession(data.token, data.username || username);
+      setAdminSession(data.token, data.email || data.username || normalizedEmail);
       navigate('/admin');
     } catch {
       setError('Network error while signing in.');
@@ -101,69 +126,106 @@ export const AdminLoginPage: React.FC = () => {
 
   return (
     <div className="max-w-md mx-auto px-4 sm:px-6 py-20">
-      <div className="bg-[#1C153E] p-8 rounded-sm">
+      <div className="bg-[#161133] border border-[#352A68] p-7 sm:p-8 rounded-sm shadow-2xl">
+        <div className="h-1 -mx-7 -mt-7 sm:-mx-8 sm:-mt-8 mb-6 bg-rainbow-animated" aria-hidden="true" />
         <div className="flex items-center gap-2.5 text-[#F8F7FF]">
-          <Lock className="w-5 h-5" />
-          <h1 className="font-display text-2xl font-bold">
-            {isSetup ? 'Set Up Admin Console' : 'Admin Sign In'}
-          </h1>
+          <div className="w-10 h-10 rounded-sm bg-[#271E54] border border-[#453880] flex items-center justify-center text-[#C084FC] shrink-0">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="font-display text-2xl font-bold leading-tight">
+              {isSetup ? 'Set Up Admin Panel' : 'Admin Panel Sign In'}
+            </h1>
+            <p className="text-xs text-[#C084FC] font-medium">{settings.storeName}</p>
+          </div>
         </div>
-        <p className="mt-2 text-sm text-[#C8BFEF]">
+        <p className="mt-3 text-sm text-[#C8BFEF] leading-relaxed">
           {isSetup
-            ? `No admin password is set yet. Create a password to open the ${settings.storeName} Admin Dashboard.`
-            : `Sign in to manage ${settings.storeName} shoes, orders, banners and store settings.`}
+            ? 'No admin email and password are set yet. Create your admin credentials to manage products, stock quantities, orders, banners, and store settings.'
+            : 'Enter your admin email and password to manage products, prices, stock quantities, orders, banners, and store settings.'}
         </p>
 
         {error && (
-          <div className="mt-4 p-3 bg-[#3B1224] border border-[#7F1D3A] text-[#FDA4AF] text-xs font-medium rounded-sm">
+          <div
+            role="alert"
+            className="mt-4 p-3 bg-[#3B1224] border border-[#7F1D3A] text-[#FDA4AF] text-xs font-medium rounded-sm"
+          >
             {error}
           </div>
         )}
 
         <form onSubmit={isSetup ? handleSetup : handleLogin} className="mt-6 space-y-4">
           <div>
-            <label htmlFor="admin-user" className="block text-xs font-semibold text-[#F8F7FF] mb-1">
-              Username
+            <label htmlFor="admin-email" className="block text-xs font-semibold text-[#F8F7FF] mb-1">
+              Admin Email
             </label>
-            <input
-              id="admin-user"
-              type="text"
-              required
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="w-full h-11 px-3.5 text-sm bg-[#161133] border border-[#453880] focus:border-[#A855F7] rounded-sm outline-none"
-            />
+            <div className="relative">
+              <Mail className="w-4 h-4 text-[#9E92CA] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="admin-email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="admin@yourstore.com"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError('');
+                }}
+                className="w-full h-11 pl-10 pr-3.5 text-sm bg-[#0E0A22] border border-[#453880] focus:border-[#A855F7] rounded-sm text-[#F8F7FF] placeholder:text-[#9E92CA] outline-none"
+              />
+            </div>
           </div>
 
           <div>
             <label htmlFor="admin-pass" className="block text-xs font-semibold text-[#F8F7FF] mb-1">
               {isSetup ? 'Create Password (min 8 chars)' : 'Password'}
             </label>
-            <input
-              id="admin-pass"
-              type="password"
-              required
-              autoComplete={isSetup ? 'new-password' : 'current-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full h-11 px-3.5 text-sm bg-[#161133] border border-[#453880] focus:border-[#A855F7] rounded-sm outline-none"
-            />
+            <div className="relative">
+              <input
+                id="admin-pass"
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete={isSetup ? 'new-password' : 'current-password'}
+                placeholder={isSetup ? 'Minimum 8 characters' : 'Enter your password'}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (error) setError('');
+                }}
+                className="w-full h-11 pl-3.5 pr-10 text-sm bg-[#0E0A22] border border-[#453880] focus:border-[#A855F7] rounded-sm text-[#F8F7FF] placeholder:text-[#9E92CA] outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#9E92CA] hover:text-white cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           {isSetup && (
             <div>
-              <label htmlFor="admin-pass-confirm" className="block text-xs font-semibold text-[#F8F7FF] mb-1">
+              <label
+                htmlFor="admin-pass-confirm"
+                className="block text-xs font-semibold text-[#F8F7FF] mb-1"
+              >
                 Confirm Password
               </label>
               <input
                 id="admin-pass-confirm"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 autoComplete="new-password"
+                placeholder="Re-enter your password"
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full h-11 px-3.5 text-sm bg-[#161133] border border-[#453880] focus:border-[#A855F7] rounded-sm outline-none"
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (error) setError('');
+                }}
+                className="w-full h-11 px-3.5 text-sm bg-[#0E0A22] border border-[#453880] focus:border-[#A855F7] rounded-sm text-[#F8F7FF] placeholder:text-[#9E92CA] outline-none"
               />
             </div>
           )}
@@ -176,13 +238,13 @@ export const AdminLoginPage: React.FC = () => {
             {submitting
               ? 'Verifying...'
               : isSetup
-              ? 'Initialize & Open Dashboard'
-              : 'Sign In'}
+              ? 'Create Admin & Open Panel'
+              : 'Sign In to Admin Panel'}
           </button>
         </form>
 
         <p className="mt-5 text-[11px] text-[#9E92CA] leading-relaxed">
-          Sessions are kept in memory and verified server-side. For production deployment, configure <code className="font-mono">ADMIN_PASSWORD</code> in your hosting environment variables.
+          Admin sessions stay in memory and are verified server-side. For permanent production login, set <code className="font-mono">ADMIN_EMAIL</code> and <code className="font-mono">ADMIN_PASSWORD</code> in your hosting Secrets.
         </p>
       </div>
     </div>

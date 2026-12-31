@@ -5,7 +5,7 @@ import {
   SignUpButton,
   UserButton,
 } from '@clerk/react';
-import { Heart, Menu, Package, Search, ShoppingBag, X } from 'lucide-react';
+import { Heart, Menu, Package, Search, ShieldCheck, ShoppingBag, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useAppAuth } from '../context/AuthContext';
 import { buildAuthPath, sanitizeRedirectPath } from '../utils/authRedirect';
@@ -31,6 +31,7 @@ export const Header: React.FC = () => {
     wishlist,
     setCartDrawerOpen,
     setSearchOpen,
+    adminToken,
   } = useStore();
   const { authConfigured, isSignedIn, userEmail, userFullName } = useAppAuth();
 
@@ -147,6 +148,21 @@ export const Header: React.FC = () => {
             >
               <ShoppingBag className="w-[18px] h-[18px]" strokeWidth={1.8} />
               <span className="tabular-nums">{cartTotals.itemCount}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate(adminToken ? '/admin' : '/admin/login')}
+              aria-label="Admin Panel"
+              title="Admin Panel"
+              className={`h-8 px-2 xl:px-2.5 flex items-center gap-1 text-xs font-semibold rounded-full border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                currentPath.startsWith('/admin') || adminToken
+                  ? 'text-[#E9D5FF] border-[#A855F7] bg-[#271E54]'
+                  : 'text-[#C8BFEF] border-[#352A68] hover:text-white hover:border-[#A855F7] hover:bg-[#1C153E]'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">Admin</span>
             </button>
 
             {/* Desktop Official Clerk Buttons */}
@@ -350,7 +366,7 @@ export const Header: React.FC = () => {
                   { label: 'Wishlist', href: '/wishlist' },
                   { label: 'Size Guide', href: '/size-guide' },
                   { label: 'FAQs', href: '/faqs' },
-                  { label: 'Admin Dashboard', href: '/admin/login' },
+                  { label: 'Admin Panel', href: adminToken ? '/admin' : '/admin/login' },
                 ].map((item) => (
                   <a
                     key={item.href}

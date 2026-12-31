@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   LogOut,
+  Minus,
   Pencil,
   Plus,
   RotateCcw,
@@ -111,6 +112,73 @@ function productToForm(p: Product): ProductFormState {
     tags: [...p.tags],
   };
 }
+
+const StockQtyCell: React.FC<{
+  product: Product;
+  onCommit: (product: Product, nextStock: number) => void;
+}> = ({ product, onCommit }) => {
+  const [draft, setDraft] = useState(String(product.stock));
+
+  useEffect(() => {
+    setDraft(String(product.stock));
+  }, [product.stock]);
+
+  const commitValue = (raw: string) => {
+    const parsed = raw.trim() === '' ? 0 : Number(raw);
+    const safeStock = Math.max(0, Math.round(Number.isFinite(parsed) ? parsed : product.stock));
+    setDraft(String(safeStock));
+    if (safeStock !== product.stock) {
+      onCommit(product, safeStock);
+    }
+  };
+
+  return (
+    <td className="py-3 px-3 text-right">
+      <div className="inline-flex items-center justify-end gap-1">
+        <button
+          type="button"
+          onClick={() => onCommit(product, Math.max(0, product.stock - 1))}
+          disabled={product.stock <= 0}
+          aria-label={`Decrease stock for ${product.name}`}
+          className="w-7 h-7 flex items-center justify-center rounded-sm border border-[#352A68] bg-[#161133] text-[#C8BFEF] hover:text-white hover:border-[#A855F7] disabled:opacity-40 cursor-pointer"
+        >
+          <Minus className="w-3 h-3" />
+        </button>
+        <input
+          type="number"
+          min={0}
+          aria-label={`Stock quantity for ${product.name}`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={(e) => commitValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              (e.target as HTMLInputElement).blur();
+            }
+          }}
+          className={`w-14 h-7 px-1.5 text-center text-xs font-semibold tabular-nums rounded-sm border border-[#352A68] bg-[#0E0A22] focus:border-[#A855F7] outline-none ${
+            product.stock <= 0
+              ? 'text-[#FB7185]'
+              : product.stock <= 8
+              ? 'text-[#FBBF24]'
+              : 'text-[#34D399]'
+          }`}
+        />
+        <button
+          type="button"
+          onClick={() => onCommit(product, product.stock + 1)}
+          aria-label={`Increase stock for ${product.name}`}
+          className="w-7 h-7 flex items-center justify-center rounded-sm border border-[#352A68] bg-[#161133] text-[#C8BFEF] hover:text-white hover:border-[#A855F7] cursor-pointer"
+        >
+          <Plus className="w-3 h-3" />
+        </button>
+      </div>
+      {product.stock <= 0 && (
+        <p className="text-[10px] text-[#FB7185] mt-0.5 font-medium">Out of stock</p>
+      )}
+    </td>
+  );
+};
 
 export const AdminDashboardPage: React.FC = () => {
   const {
@@ -251,6 +319,23 @@ export const AdminDashboardPage: React.FC = () => {
     }));
   };
 
+  const handleQuickStockChange = (product: Product, nextStock: number) => {
+    const safeStock = Math.max(0, Math.round(Number.isFinite(nextStock) ? nextStock : 0));
+    if (safeStock === product.stock) return;
+    updateProduct({ ...product, stock: safeStock });
+  };
+
+  const handleAdminSignOut = async () => {
+    if (adminToken) {
+      await fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }).catch(() => {});
+    }
+    clearAdminSession();
+    navigate('/admin/login');
+  };
+
   const filteredProducts = products.filter((p) =>
     `${p.id} ${p.name} ${p.brand} ${p.category}`.toLowerCase().includes(productSearch.toLowerCase())
   );
@@ -317,10 +402,7 @@ export const AdminDashboardPage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => {
-              clearAdminSession();
-              navigate('/admin/login');
-            }}
+            onClick={handleAdminSignOut}
             className="h-10 px-4 bg-blue-purple hover:bg-[#7C3AED] text-white text-xs font-semibold rounded-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -450,17 +532,7 @@ export const AdminDashboardPage: React.FC = () => {
                     <td className="py-3 px-3 text-right text-xs tabular-nums text-[#C084FC]">
                       {p.discountPercent > 0 ? `${p.discountPercent}%` : '—'}
                     </td>
-                    <td
-                      className={`py-3 px-3 text-right text-xs font-semibold tabular-nums ${
-                        p.stock <= 0
-                          ? 'text-[#C084FC]'
-                          : p.stock <= 8
-                          ? 'text-[#FBBF24]'
-                          : 'text-[#34D399]'
-                      }`}
-                    >
-                      {p.stock <= 0 ? 'Out of stock' : p.stock}
-                    </td>
+                    <StockQtyCell product={p} onCommit={handleQuickStockChange} />
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex items-center gap-1">
                         <button
