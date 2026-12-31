@@ -779,4 +779,21 @@ ${catalogSummary || 'Catalog empty.'}`;
   }
 });
 
+// Return clean JSON 404 for unknown API paths (never HTML)
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+// Safe JSON error handler for serverless & standalone Express runtimes
+app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (!req.path.startsWith('/api/')) {
+    next(err);
+    return;
+  }
+  console.error('[api-error]', err instanceof Error ? err.message : err);
+  if (!res.headersSent) {
+    res.status(500).json({ error: 'Server error while handling API request.' });
+  }
+});
+
 export default app;

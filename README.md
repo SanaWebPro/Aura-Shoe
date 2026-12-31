@@ -45,7 +45,7 @@ npm run start
 
 ## Vercel Deployment
 
-This repo includes `vercel.json` and `api/index.ts` so both the React SPA routes (including Clerk `/sign-in`, `/sign-up`, `/sso-callback`, and `/admin/login`) and all `/api/*` backend routes work on Vercel:
+This repo includes `vercel.json` and the bundled serverless handler `api/index.mjs` (built automatically by `npm run build:vercel`) so both the React SPA routes (including Clerk `/sign-in`, `/sign-up`, `/sso-callback`, and `/admin/login`) and all `/api/*` backend routes work on Vercel:
 
 1. Push the latest code to GitHub and import/redeploy in Vercel.
 2. In **Vercel Project → Settings → Environment Variables**, add:

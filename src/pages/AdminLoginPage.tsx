@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Mail, ShieldCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Eye, EyeOff, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 
 interface AuthStatus {
@@ -9,9 +9,25 @@ interface AuthStatus {
   usernameHint?: string;
 }
 
+async function parseJsonSafe<T>(res: Response): Promise<{ ok: boolean; data: T | null; rawText: string }> {
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    try {
+      const data = (await res.json()) as T;
+      return { ok: true, data, rawText: '' };
+    } catch {
+      return { ok: false, data: null, rawText: '' };
+    }
+  }
+  const rawText = await res.text().catch(() => '');
+  return { ok: false, data: null, rawText };
+}
+
 export const AdminLoginPage: React.FC = () => {
   const { adminToken, setAdminSession, navigate, settings } = useStore();
   const [status, setStatus] = useState<AuthStatus | null>(null);
+  const [statusError, setStatusError] = useState('');
+  const [loadingStatus, setLoadingStatus] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -19,24 +35,38 @@ export const AdminLoginPage: React.FC = () => {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const loadStatus = useCallback(async () => {
+    setLoadingStatus(true);
+    setStatusError('');
+    try {
+      const res = await fetch('/api/admin/status', { cache: 'no-store' });
+      const parsed = await parseJsonSafe<AuthStatus & { error?: string }>(res);
+      if (!res.ok || !parsed.ok || !parsed.data || typeof parsed.data.setupRequired !== 'boolean') {
+        const msg =
+          parsed.data?.error ||
+          `Admin API unavailable (HTTP ${res.status}). Check your server/Vercel API deployment and environment variables.`;
+        setStatusError(msg);
+        return;
+      }
+      setStatus(parsed.data);
+      const hint = parsed.data.emailHint || parsed.data.usernameHint || '';
+      if (hint && hint.includes('@')) {
+        setEmail((prev) => prev || hint);
+      }
+    } catch {
+      setStatusError('Unable to reach the admin authentication server. Please try again.');
+    } finally {
+      setLoadingStatus(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (adminToken) {
       navigate('/admin');
       return;
     }
-    fetch('/api/admin/status', { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((data: AuthStatus) => {
-        setStatus(data);
-        const hint = data.emailHint || data.usernameHint || '';
-        if (hint && hint.includes('@')) {
-          setEmail(hint);
-        }
-      })
-      .catch(() => {
-        setError('Unable to reach authentication server.');
-      });
-  }, [adminToken, navigate]);
+    loadStatus();
+  }, [adminToken, navigate, loadStatus]);
 
   const handleSetup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,24 +91,34 @@ export const AdminLoginPage: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalizedEmail, password }),
       });
-      const data = (await res.json()) as {
+      const parsed = await parseJsonSafe<{
         token?: string;
         email?: string;
         username?: string;
         error?: string;
         setupRequired?: boolean;
-      };
-      if (!res.ok || !data.token) {
-        if (res.status === 409 || data.setupRequired === false) {
-          setStatus((s) => (s ? { ...s, setupRequired: false } : { envConfigured: false, setupRequired: false, emailHint: normalizedEmail }));
-        }
-        setError(data.error || 'Could not initialize admin account.');
+      }>(res);
+      if (!parsed.ok || !parsed.data) {
+        setError(
+          `Admin API returned an unexpected response (HTTP ${res.status}). Ensure /api/index.mjs is deployed on Vercel.`
+        );
         return;
       }
-      setAdminSession(data.token, data.email || data.username || normalizedEmail);
+      if (!res.ok || !parsed.data.token) {
+        if (res.status === 409 || parsed.data.setupRequired === false) {
+          setStatus((s) =>
+            s
+              ? { ...s, setupRequired: false }
+              : { envConfigured: false, setupRequired: false, emailHint: normalizedEmail }
+          );
+        }
+        setError(parsed.data.error || 'Could not initialize admin account.');
+        return;
+      }
+      setAdminSession(parsed.data.token, parsed.data.email || parsed.data.username || normalizedEmail);
       navigate('/admin');
     } catch {
-      setError('Network error during setup.');
+      setError('Network error during setup. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -99,24 +139,30 @@ export const AdminLoginPage: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalizedEmail, password }),
       });
-      const data = (await res.json()) as {
+      const parsed = await parseJsonSafe<{
         token?: string;
         email?: string;
         username?: string;
         error?: string;
         setupRequired?: boolean;
-      };
-      if (!res.ok || !data.token) {
-        if (data.setupRequired) {
-          setStatus((s) => (s ? { ...s, setupRequired: true } : s));
-        }
-        setError(data.error || 'Invalid email or password.');
+      }>(res);
+      if (!parsed.ok || !parsed.data) {
+        setError(
+          `Admin API returned an unexpected response (HTTP ${res.status}). Ensure /api/index.mjs is deployed on Vercel and ADMIN_EMAIL / ADMIN_PASSWORD are set.`
+        );
         return;
       }
-      setAdminSession(data.token, data.email || data.username || normalizedEmail);
+      if (!res.ok || !parsed.data.token) {
+        if (parsed.data.setupRequired) {
+          setStatus({ envConfigured: false, setupRequired: true, emailHint: normalizedEmail });
+        }
+        setError(parsed.data.error || 'Invalid email or password.');
+        return;
+      }
+      setAdminSession(parsed.data.token, parsed.data.email || parsed.data.username || normalizedEmail);
       navigate('/admin');
     } catch {
-      setError('Network error while signing in.');
+      setError('Network error while signing in. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -144,6 +190,24 @@ export const AdminLoginPage: React.FC = () => {
             ? 'No admin email and password are set yet. Create your admin credentials to manage products, stock quantities, orders, banners, and store settings.'
             : 'Enter your admin email and password to manage products, prices, stock quantities, orders, banners, and store settings.'}
         </p>
+
+        {statusError && (
+          <div
+            role="alert"
+            className="mt-4 p-3 bg-[#3B1224] border border-[#7F1D3A] text-[#FDA4AF] text-xs font-medium rounded-sm flex items-start justify-between gap-2"
+          >
+            <span>{statusError}</span>
+            <button
+              type="button"
+              onClick={loadStatus}
+              disabled={loadingStatus}
+              className="shrink-0 inline-flex items-center gap-1 text-[#F8F7FF] underline cursor-pointer"
+            >
+              <RefreshCw className={`w-3 h-3 ${loadingStatus ? 'animate-spin' : ''}`} />
+              Retry
+            </button>
+          </div>
+        )}
 
         {error && (
           <div
@@ -232,7 +296,7 @@ export const AdminLoginPage: React.FC = () => {
 
           <button
             type="submit"
-            disabled={submitting || status === null}
+            disabled={submitting}
             className="w-full h-11 bg-blue-purple hover:bg-[#7C3AED] disabled:opacity-50 text-white text-sm font-semibold rounded-sm transition-colors cursor-pointer"
           >
             {submitting
