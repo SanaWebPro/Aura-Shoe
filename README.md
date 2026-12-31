@@ -43,7 +43,23 @@ npm run build
 npm run start
 ```
 
-## GitHub & Cloud Deployment
+## Vercel Deployment
+
+This repo includes `vercel.json` and `api/index.ts` so both the React SPA routes (including Clerk `/sign-in`, `/sign-up`, `/sso-callback`, and `/admin/login`) and all `/api/*` backend routes work on Vercel:
+
+1. Push the latest code to GitHub and import/redeploy in Vercel.
+2. In **Vercel Project → Settings → Environment Variables**, add:
+   - `VITE_CLERK_PUBLISHABLE_KEY` (`pk_test_...` / `pk_live_...`)
+   - `CLERK_SECRET_KEY` (`sk_test_...` / `sk_live_...`)
+   - `ADMIN_EMAIL` (your admin email address)
+   - `ADMIN_PASSWORD` (your strong admin password, min 8 chars)
+   - `SESSION_SECRET` (optional long random string for signing Admin tokens)
+   - `GEMINI_API_KEY` (for the AI Shopping Assistant)
+   - `VITE_WHATSAPP_NUMBER` (optional, e.g. `923001234567`)
+3. In your **Clerk Dashboard**, add your Vercel domain (`https://your-app.vercel.app`) to allowed domains/redirect URLs.
+4. Trigger a **Redeploy** in Vercel after saving environment variables so `VITE_*` variables are baked into the build.
+
+## GitHub & Other Cloud Hosts
 
 1. Push this repository to GitHub:
    ```bash
@@ -54,8 +70,8 @@ npm run start
    git remote add origin <your-repo-url>
    git push -u origin main
    ```
-2. On your hosting platform (Cloud Run, Vercel, Railway, Render, etc.):
+2. On Node hosting platforms (Cloud Run, Railway, Render, etc.):
    - Set **Build Command**: `npm run build`
    - Set **Start Command**: `npm run start`
    - Add the environment variables from `.env.example` in the host's Environment / Secrets settings.
-   - Do **not** commit your `.env` file or real secrets to GitHub.
+   - Do **not** commit your `.env` file, `.data/`, or real secrets to GitHub.

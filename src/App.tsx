@@ -28,7 +28,7 @@ import {
 } from './pages/StaticPages';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { SignInPage, SignUpPage } from './pages/AuthPages';
+import { SignInPage, SignUpPage, SSOCallbackPage } from './pages/AuthPages';
 import { AccountPage } from './pages/AccountPage';
 
 const AppRouter: React.FC = () => {
@@ -77,6 +77,7 @@ const AppRouter: React.FC = () => {
     if (clean === '/checkout') return <CheckoutPage />;
     if (clean === '/sign-in' || clean.startsWith('/sign-in/')) return <SignInPage />;
     if (clean === '/sign-up' || clean.startsWith('/sign-up/')) return <SignUpPage />;
+    if (clean === '/sso-callback' || clean.startsWith('/sso-callback/')) return <SSOCallbackPage />;
     if (clean === '/account') return <AccountPage />;
     if (clean === '/about') return <AboutPage />;
     if (clean === '/contact') return <ContactPage />;

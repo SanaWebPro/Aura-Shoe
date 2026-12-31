@@ -40,7 +40,8 @@ export const Header: React.FC = () => {
 
   const showAnnouncement =
     settings.announcementActive && !bannerDismissed && settings.announcementText.trim().length > 0;
-  const safeReturnPath = sanitizeRedirectPath(`${currentPath}${currentSearch}`, '/');
+  const rawReturnPath = currentPath.startsWith('/admin') ? '/' : `${currentPath}${currentSearch}`;
+  const safeReturnPath = sanitizeRedirectPath(rawReturnPath, '/');
   const signInHref = buildAuthPath('/sign-in', safeReturnPath);
   const signUpHref = buildAuthPath('/sign-up', safeReturnPath);
 

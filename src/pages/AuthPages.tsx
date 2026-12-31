@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { SignIn, SignUp } from '@clerk/react';
+import { AuthenticateWithRedirectCallback, SignIn, SignUp } from '@clerk/react';
 import { ArrowLeft, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useAppAuth, CLERK_COSMIC_APPEARANCE } from '../context/AuthContext';
@@ -157,6 +157,24 @@ export const SignUpPage: React.FC = () => {
         </div>
       ) : (
         <MissingClerkConfigNotice mode="sign-up" redirectTarget={redirectTarget} />
+      )}
+    </section>
+  );
+};
+
+export const SSOCallbackPage: React.FC = () => {
+  const { authConfigured } = useAppAuth();
+  return (
+    <section className="max-w-[1280px] mx-auto px-4 sm:px-6 py-24 flex flex-col items-center justify-center gap-4">
+      <Loader2 className="w-7 h-7 animate-spin text-[#C084FC]" />
+      <p className="text-sm text-[#C8BFEF]">Completing sign-in...</p>
+      {authConfigured && (
+        <AuthenticateWithRedirectCallback
+          signInForceRedirectUrl="/"
+          signUpForceRedirectUrl="/"
+          signInFallbackRedirectUrl="/"
+          signUpFallbackRedirectUrl="/"
+        />
       )}
     </section>
   );
